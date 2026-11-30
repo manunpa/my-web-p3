@@ -956,4 +956,4 @@ input[type=date],input[type=datetime-local],input[type=time],input[type=month]{m
 @media (hover:hover){.go:hover:not([disabled])::after{animation:sh .9s ease-out}}
 @keyframes sh{from{left:-60%}to{left:130%}}
 /* the Thai font is a little wider: keep page titles on one line */
-@media (min-width:700px){.dash-title{min-width:300px}}
+@media (min-width:700px){.dash-head{column-gap:10px}.dash-title{min-width:260px}.dash-title h1{font-size:24px;white-space:nowrap}}
