@@ -311,6 +311,16 @@ export const SOURCES = {
   },
 }
 
+// Each group has two feeds of the same Telegram alerts: SQL (MySQL on the 24-hour PC) and Desk (its Google Sheet).
+// Both are written by the same Telegram account, so an alert has the same message_id in both (checked 2026-12-09).
+// `mirror` is the other feed of the group: a status set in either tab is saved to both.
+for (const [id, s] of Object.entries(SOURCES)) {
+  s.mirror = Object.keys(SOURCES).find((o) => o !== id && SOURCES[o].group === s.group) || null
+}
+
+// SQL is the main feed: a group's button opens its SQL tab.
+export const mainSource = (group) => Object.keys(SOURCES).find((id) => SOURCES[id].group === group && SOURCES[id].api) || group
+
 export function toNotifs(rows, src) {
   if (!rows.length) return []
   const headers = Object.keys(rows[0])
@@ -425,17 +435,73 @@ const entry = (n, user, status, note) => ({
   at: serverTimestamp(),
 })
 
-export function saveAction(n, user, status, note) {
-  return setDoc(doc(db, COL, n.key), entry(n, user, status, note.slice(0, 500)))
+// The Firestore ids of an alert: its own, and the same alert in the group's other feed,
+// so the SQL and Desk tabs show the same status.
+const actionKeys = (src, n) => {
+  const m = src?.mirror && SOURCES[src.mirror]
+  return m ? [n.key, m.prefix + n.id] : [n.key]
 }
 
-// Several alerts at once (max 500 per Firestore batch).
-export async function saveActions(list, user, status, notes) {
-  for (let i = 0; i < list.length; i += 500) {
+export function saveAction(n, user, status, note, src) {
+  const keys = actionKeys(src, n)
+  if (keys.length === 1) return setDoc(doc(db, COL, n.key), entry(n, user, status, note.slice(0, 500)))
+  const b = writeBatch(db)
+  for (const k of keys) b.set(doc(db, COL, k), entry(n, user, status, note.slice(0, 500)))
+  return b.commit()
+}
+
+// Several alerts at once (max 500 writes per Firestore batch).
+export async function saveActions(list, user, status, notes, src) {
+  const writes = list.flatMap((n) => actionKeys(src, n).map((k) => [k, n]))
+  for (let i = 0; i < writes.length; i += 500) {
     const b = writeBatch(db)
-    for (const n of list.slice(i, i + 500)) b.set(doc(db, COL, n.key), entry(n, user, status, notes(n)))
+    for (const [k, n] of writes.slice(i, i + 500)) b.set(doc(db, COL, k), entry(n, user, status, notes(n)))
     await b.commit()
   }
+}
+
+/* ---------- where each status change has been saved (SQL / Desk), for the status bar ---------- */
+
+// Per alert of this visit: { sql, desk } each 'pending' | 'retry' | 'ok' | 'missing' (no such row there) | 'error'.
+export const TARGETS = [
+  { id: 'sql', label: 'SQL' },
+  { id: 'desk', label: 'Desk (Sheet)' },
+]
+export const targetOf = (src) => (src.api ? 'sql' : 'desk')
+const syncMap = new Map()
+const syncSubs = new Set()
+let syncVersion = 0
+
+export const syncOf = (group, id) => syncMap.get(`${group}:${id}`)
+export const syncVersionNow = () => syncVersion
+export function onSyncChange(fn) {
+  syncSubs.add(fn)
+  return () => syncSubs.delete(fn)
+}
+
+function markSync(src, ids, state, error) {
+  const t = targetOf(src)
+  for (const id of ids) {
+    const k = `${src.group}:${id}`
+    const prev = syncMap.get(k) || {}
+    syncMap.set(k, { ...prev, [t]: state, [`${t}Err`]: error || '', at: Date.now() })
+  }
+  syncVersion++
+  syncSubs.forEach((fn) => fn(syncVersion))
+}
+
+// Totals for one group: { sql: { pending, ok, missing, error }, desk: {...} }.
+export function syncTotals(group) {
+  const out = Object.fromEntries(TARGETS.map((t) => [t.id, { pending: 0, ok: 0, missing: 0, error: 0 }]))
+  for (const [k, v] of syncMap) {
+    if (!k.startsWith(`${group}:`)) continue
+    for (const t of TARGETS) {
+      const s = v[t.id]
+      if (!s) continue
+      out[t.id][s === 'retry' ? 'pending' : s]++
+    }
+  }
+  return out
 }
 
 /* ---------- copy to the Google Sheet row of each alert (apps-script/telegram-notif-post.gs) ---------- */
@@ -492,17 +558,24 @@ async function flush(src, q) {
   const batch = [...q.pending.values()]
   q.pending.clear()
   try {
-    await postToSheet(src, batch)
+    const json = await postToSheet(src, batch)
     q.tries = 0
+    const missing = new Set((json?.notFound || []).map(String))
+    const ids = batch.map((it) => String(it.id))
+    markSync(src, ids.filter((id) => !missing.has(id)), 'ok')
+    if (missing.size) markSync(src, ids.filter((id) => missing.has(id)), 'missing')
   } catch (err) {
     for (const it of batch) if (!q.pending.has(it.id)) q.pending.set(it.id, it) // a newer click wins
     if (q.tries < RETRY_MS.length) {
       q.busy = false
+      markSync(src, batch.map((it) => String(it.id)), 'retry', err?.message || String(err))
       schedule(src, q, RETRY_MS[q.tries++])
       return
     }
     q.tries = 0
+    const failed = [...q.pending.keys()].map(String)
     q.pending.clear()
+    markSync(src, failed, 'error', err?.message || String(err))
     q.onError?.(err)
   }
   q.busy = false
@@ -514,12 +587,19 @@ export function queueSheet(src, items, onError) {
   const q = queueFor(src)
   if (onError) q.onError = onError
   for (const it of items) q.pending.set(it.id, it)
+  markSync(src, items.map((it) => String(it.id)), 'pending')
   if (!q.busy && !q.timer) schedule(src, q, FLUSH_MS) // a send at most FLUSH_MS after the first click, even while clicking on
 }
 
+// Send a status change to this feed's store and to the group's other feed (SQL and Desk), each on its own queue.
+// onError(err, label) runs per store, only after that store's retries have failed.
 export function sendToSheet(src, list, user, status, notes, onError) {
   const by = user.displayName || user.email || ''
-  queueSheet(src, list.map((n) => ({ id: n.id, status: STATUSES[status]?.label ?? status, note: notes(n), by })), onError)
+  const items = list.map((n) => ({ id: n.id, status: STATUSES[status]?.label ?? status, note: notes(n), by }))
+  for (const s of [src, src.mirror && SOURCES[src.mirror]].filter(Boolean)) {
+    const label = TARGETS.find((t) => t.id === targetOf(s)).label
+    queueSheet(s, items, onError && ((err) => onError(err, label)))
+  }
 }
 
 // Alerts whose status in Firestore is not in their sheet row yet (e.g. a request that failed earlier).

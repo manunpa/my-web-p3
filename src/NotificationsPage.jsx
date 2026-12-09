@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import {
   loadNotifs, watchActions, saveAction, saveActions, sendToSheet, queueSheet, sheetMismatches, SOURCES, STATUSES, NOTIF_REFRESH_MS,
+  mainSource, syncOf, syncTotals, onSyncChange, TARGETS,
 } from './notifData'
 import { Panel, Kpi, Empty, nf } from './charts'
 import { DAY, dDay, dTime, hm, startOfDay, usePointerGlow } from './dashShared'
@@ -54,11 +55,64 @@ const dbError = (err) => (err?.code === 'permission-denied'
   ? 'ฐานข้อมูลยังไม่อนุญาตให้บันทึกสถานะ: คัดลอก firestore.rules ไปวางใน Firebase Console → Firestore → Rules แล้วกด Publish'
   : `บันทึกหรือโหลดสถานะไม่สำเร็จ (${err?.message || err})`)
 
-const sheetError = (err) => `บันทึกในเว็บแล้ว แต่ส่งเข้า Google Sheet ไม่สำเร็จ (${err?.message || err})`
+const sheetError = (err, label = 'Google Sheet') => `บันทึกในเว็บแล้ว แต่ส่งเข้า ${label} ไม่สำเร็จ (${err?.message || err})`
+
+/* ---------- where a status change was saved: SQL and Desk side by side ---------- */
+
+const SYNC_LABEL = {
+  pending: { text: 'กำลังส่ง…', cls: 'wait' },
+  retry: { text: 'กำลังลองใหม่…', cls: 'wait' },
+  ok: { text: 'บันทึกแล้ว', cls: 'ok' },
+  missing: { text: 'ไม่มีแจ้งเตือนนี้', cls: 'skip' },
+  error: { text: 'ไม่สำเร็จ', cls: 'bad' },
+}
+const SYNC_HINT = {
+  missing: 'แจ้งเตือนนี้ไม่มีในชุดข้อมูลนี้ (เช่น Desk ข้ามแจ้งเตือนซ้ำ) จึงไม่มีแถวให้บันทึก',
+}
+
+function SyncBadges({ sync }) {
+  if (!sync) return null
+  return (
+    <p className="sync-row" aria-live="polite">
+      {TARGETS.map((t) => {
+        const st = sync[t.id]
+        const l = SYNC_LABEL[st]
+        if (!l) return null
+        return (
+          <span key={t.id} className={`sync-badge ${l.cls}`} title={sync[`${t.id}Err`] || SYNC_HINT[st] || undefined}>
+            <i /> {t.label}: {l.text}
+          </span>
+        )
+      })}
+    </p>
+  )
+}
+
+function SyncBar({ group }) {
+  const tot = syncTotals(group)
+  if (!TARGETS.some((t) => Object.values(tot[t.id]).some(Boolean))) return null
+  return (
+    <div className="sync-bar" role="status" aria-label="สถานะการบันทึกข้อมูล">
+      <strong>การบันทึกรอบนี้</strong>
+      {TARGETS.map((t) => {
+        const c = tot[t.id]
+        const cls = c.error ? 'bad' : c.pending ? 'wait' : 'ok'
+        return (
+          <span key={t.id} className={`sync-badge ${cls}`}>
+            <i /> {t.label}: สำเร็จ {nf.format(c.ok)}
+            {c.pending > 0 && ` · กำลังส่ง ${nf.format(c.pending)}`}
+            {c.missing > 0 && ` · ไม่มีแจ้งเตือนนี้ ${nf.format(c.missing)}`}
+            {c.error > 0 && ` · ไม่สำเร็จ ${nf.format(c.error)}`}
+          </span>
+        )
+      })}
+    </div>
+  )
+}
 
 /* ---------- one notification ---------- */
 
-function NotifItem({ src, n, a, i, isNew, now, user, onError }) {
+function NotifItem({ src, n, a, i, isNew, now, user, onError, sync }) {
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
@@ -71,9 +125,9 @@ function NotifItem({ src, n, a, i, isNew, now, user, onError }) {
   const save = async (nextStatus, nextNote) => {
     setSaving(true)
     try {
-      await saveAction(n, user, nextStatus, nextNote)
-      // The sheet copy runs in the background; the page already shows the new status from Firestore.
-      sendToSheet(src, [n], user, nextStatus, () => nextNote, (err) => onError(sheetError(err)))
+      await saveAction(n, user, nextStatus, nextNote, src)
+      // SQL and Desk copies run in the background; the page already shows the new status from Firestore.
+      sendToSheet(src, [n], user, nextStatus, () => nextNote, (err, label) => onError(sheetError(err, label)))
       return true
     } catch (err) {
       onError(dbError(err))
@@ -117,6 +171,7 @@ function NotifItem({ src, n, a, i, isNew, now, user, onError }) {
         {a && status !== 'new' && a.byName && (
           <p className="notif-by">{s.label}โดย {a.byName}{a.at && ` · ${dTime(a.at)}`}</p>
         )}
+        <SyncBadges sync={sync} />
         {note && !editing && <p className="notif-note"><StickyNote size={13} /> {note}</p>}
 
         {editing && (
@@ -171,8 +226,8 @@ function NotifItem({ src, n, a, i, isNew, now, user, onError }) {
 
 // The feeds, shown as a switch at the top. Each one has its own route in App.jsx.
 export const NOTIF_TABS = [
-  { id: 'pms', href: '#/notifications/pms' },
-  { id: 'pms2', href: '#/notifications' },
+  { id: 'pms', href: '#/notifications' },
+  { id: 'pms2', href: '#/notifications/pms2' },
   { id: 'ngv', href: '#/notifications/ngv' },
   { id: 'ngv2', href: '#/notifications/ngv2' },
   { id: 'ob', href: '#/notifications/ob' },
@@ -183,11 +238,13 @@ export const NOTIF_TABS = [
   { id: 'bsrc2', href: '#/notifications/bsrc2' },
 ]
 
-// A feed's main button opens its last machine (Desk) by default.
-const defaultTab = (group) => NOTIF_TABS.filter((t) => SOURCES[t.id].group === group).at(-1)
+// A feed's main button opens its SQL tab (the main data); Desk is one click away.
+const defaultTab = (group) => NOTIF_TABS.find((t) => t.id === mainSource(group))
 
-export default function NotificationsPage({ user, source = 'pms2' }) {
+export default function NotificationsPage({ user, source = 'pms' }) {
   const src = SOURCES[source]
+  const [, setSyncVer] = useState(0) // re-render when a save to SQL / Desk finishes
+  useEffect(() => onSyncChange(setSyncVer), [])
   const [state, setState] = useState({ status: 'loading', items: [], error: null, at: null })
   const [busy, setBusy] = useState(false)
   const [actions, setActions] = useState(new Map())
@@ -307,8 +364,8 @@ export default function NotificationsPage({ user, source = 'pms2' }) {
     setBulkBusy(true)
     try {
       const notes = (n) => actions.get(n.key)?.note || ''
-      await saveActions(pendingShown, user, 'ack', notes)
-      sendToSheet(src, pendingShown, user, 'ack', notes, (err) => setDbErr(sheetError(err)))
+      await saveActions(pendingShown, user, 'ack', notes, src)
+      sendToSheet(src, pendingShown, user, 'ack', notes, (err, label) => setDbErr(sheetError(err, label)))
     } catch (err) {
       setDbErr(dbError(err))
     } finally {
@@ -368,6 +425,7 @@ export default function NotificationsPage({ user, source = 'pms2' }) {
           <p className="banner" role="alert">โหลดข้อมูลล่าสุดไม่สำเร็จ ({state.error}) กำลังแสดงข้อมูลชุดก่อนหน้า</p>
         )}
         {dbErr && <p className="banner" role="alert">{dbErr}</p>}
+        {src.mirror && <SyncBar group={src.group} />}
 
         {state.status === 'loading' && (
           <section className="panel state-card"><RefreshCw size={22} className="spin" /> กำลังโหลดการแจ้งเตือน…</section>
@@ -427,6 +485,7 @@ export default function NotificationsPage({ user, source = 'pms2' }) {
                   <ul className="notif-list">
                     {g.items.map((n) => (
                       <NotifItem key={n.id} src={src} n={n} a={actions.get(n.key)} i={idx++} now={now} user={user}
+                        sync={syncOf(src.group, n.id)}
                         isNew={prevSeen !== null && n.at.getTime() > prevSeen && statusOf(n) === 'new'}
                         onError={setDbErr} />
                     ))}

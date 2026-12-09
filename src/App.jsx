@@ -37,7 +37,7 @@ const ROUTES = {
   '/documents': DocumentsPage,
   '/reports': ReportsPage,
   '/settings': SettingsPage,
-  '/notifications': NotificationsPage, // opens PMS Desk
+  '/notifications': NotificationsPage, // opens PMS SQL (the main feed)
   '/notifications/pms': (props) => <NotificationsPage {...props} source="pms" />,
   '/notifications/pms2': (props) => <NotificationsPage {...props} source="pms2" />,
   '/notifications/ngv': (props) => <NotificationsPage {...props} source="ngv" />,
