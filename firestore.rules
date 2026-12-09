@@ -126,8 +126,12 @@ service cloud.firestore {
     // The PC's tunnel address changes on every restart, so the PC (tg_api/run_api.py) writes it here and the website reads it.
     // Only the PC's own account may write it, and only a trycloudflare.com https address,
     // so nobody else can point the website (and the team's login tokens) at another server.
+    // my-website-pm (another Firebase project, no Firestore of its own) reads apiEndpoints/lap without a
+    // login of this project, so that one document is readable by anyone. It holds only the tunnel address;
+    // the API itself still answers signed-in users only (tg_api/api_server.py checks the token).
     match /apiEndpoints/{id} {
-      allow read: if activeSession();
+      allow get: if id == 'lap';
+      allow list: if activeSession();
 
       allow create, update: if request.auth != null
         && request.auth.token.email_verified == true
