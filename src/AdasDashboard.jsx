@@ -1,3 +1,4 @@
+import SourceBadge from './SourceBadge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Eye, CheckCircle2, Clock3, RefreshCw, Search, AlertTriangle, XCircle, BellRing, ShieldAlert, Building2, Table2 } from 'lucide-react'
 import { loadAdas, ADAS_API_URL, REFRESH_MS } from './adasData'
@@ -254,8 +255,8 @@ export default function AdasDashboard() {
   const load = useCallback(async () => {
     setBusy(true)
     try {
-      const { records, missing, sample } = await loadAdas()
-      setState({ status: 'ready', records, missing, sample, error: null, at: new Date() })
+      const { records, missing, sample, via, viaNote } = await loadAdas()
+      setState({ status: 'ready', records, missing, sample, via, viaNote, error: null, at: new Date() })
     } catch (err) {
       setState((s) => ({ ...s, status: s.records.length ? 'ready' : 'error', error: err.message || String(err) }))
     } finally {
@@ -336,9 +337,10 @@ export default function AdasDashboard() {
           <div className="dash-title">
             <h1>ADAS / DMS <b>Songdee</b></h1>
             <p className="sub">
-              {state.sample ? 'ข้อมูลตัวอย่าง (ยังไม่ได้ใส่ลิงก์ API)' : 'ข้อมูลจาก Google Sheet'}
+              {state.sample ? 'ข้อมูลตัวอย่าง (ยังไม่ได้ใส่ลิงก์ API)' : `ข้อมูลจาก ${state.via || 'Google Sheet'}`}
               {state.at && ` · อัปเดต ${hm(state.at)} น.`}
             </p>
+            <SourceBadge state={state} />
           </div>
           <button type="button" className="icon-btn" onClick={load} disabled={busy} aria-label="โหลดข้อมูลใหม่" title="โหลดข้อมูลใหม่">
             <RefreshCw size={16} className={busy ? 'spin' : ''} />
@@ -366,7 +368,7 @@ export default function AdasDashboard() {
         )}
 
         {state.status === 'loading' && (
-          <section className="panel state-card"><RefreshCw size={22} className="spin" /> กำลังโหลดข้อมูลจาก Google Sheet… (ข้อมูลหลายหมื่นแถว อาจใช้เวลาสักครู่)</section>
+          <section className="panel state-card"><RefreshCw size={22} className="spin" /> กำลังโหลดข้อมูล (SQL / Google Sheet)… (ข้อมูลหลายหมื่นแถว อาจใช้เวลาสักครู่)</section>
         )}
 
         {state.status === 'error' && (

@@ -3,7 +3,7 @@
 /* ------------------------------------------------------------------ */
 import { norm, parseDate, provinceOf, areaOf } from './fleetData'
 import { classify } from './adasInsights'
-import { fetchProtectedJson } from './protectedFetch'
+import { fetchSqlOrSheet } from './lapApi'
 
 // Web app URL from apps-script/adas-dms.gs (ends with /exec). Leave '' to show sample data.
 // The script only answers signed-in users: the Firebase ID token is sent in a POST body.
@@ -103,14 +103,13 @@ export function toRecords(rows) {
 
 export async function loadAdas() {
   if (!ADAS_API_URL) return { ...toRecords(sampleRows()), sample: true }
-  let json
+  let got
   try {
-    json = await fetchProtectedJson(ADAS_API_URL)
+    got = await fetchSqlOrSheet('adas', ADAS_API_URL)
   } catch (e) {
     throw new Error(`Could not load the sheet (${e.message}).`)
   }
-  if (json?.error) throw new Error(json.error)
-  return { ...toRecords(decode(json)), sample: false }
+  return { ...toRecords(decode(got.json)), sample: false, via: got.via, viaNote: got.note }
 }
 
 // Compact format from apps-script/adas-dms.gs: { headers, values: [uniques per column], rows: [[index...]] }.

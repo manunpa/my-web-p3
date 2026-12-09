@@ -10,7 +10,8 @@ import { auth } from './firebase'
 // expired token; we then force a fresh token and try once more.
 
 // `extra` is merged into the POST body (e.g. { source: 'notif-read', limit: 500 }).
-export async function fetchProtectedJson(url, extra = {}) {
+// `signal` (AbortSignal) cancels the request.
+export async function fetchProtectedJson(url, extra = {}, { signal } = {}) {
   await auth.authStateReady()
   const user = auth.currentUser
   if (!user) throw new Error('ยังไม่ได้เข้าสู่ระบบ')
@@ -23,6 +24,7 @@ export async function fetchProtectedJson(url, extra = {}) {
       body: JSON.stringify({ ...extra, idToken }),
       cache: 'no-store',
       redirect: 'follow',
+      signal,
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const json = await res.json()

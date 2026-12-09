@@ -3,12 +3,13 @@
 /* plus how the team has handled each one (Firestore notifActions).    */
 /* ------------------------------------------------------------------ */
 import {
-  collection, doc, getDoc, onSnapshot, query, serverTimestamp, setDoc, Timestamp, where, writeBatch,
+  collection, doc, onSnapshot, query, serverTimestamp, setDoc, Timestamp, where, writeBatch,
 } from 'firebase/firestore'
 import { db } from './firebase'
 import { decode } from './adasData'
 import { norm } from './fleetData'
 import { fetchProtectedJson } from './protectedFetch'
+import { fetchLapApi } from './lapApi'
 
 export const NOTIF_LIMIT = 500
 export const NOTIF_REFRESH_MS = 60 * 1000
@@ -353,40 +354,9 @@ export function toNotifs(rows, src) {
   return out.sort((a, b) => b.at - a.at).filter((n) => !seen.has(n.id) && seen.add(n.id))
 }
 
-/* ---------- the MySQL API on the 24-hour PC (SQL tabs) ---------- */
+/* ---------- the MySQL API on the 24-hour PC (SQL tabs, see lapApi.js) ---------- */
 
-// The PC reaches the internet through a free Cloudflare tunnel whose address changes each time it
-// restarts (08:00 and 20:00). On every start it writes the new address to this Firestore document
-// (tg_api/run_api.py), and the website reads it from here.
-export const LAP_API_DOC = ['apiEndpoints', 'lap']
-const API_URL_RE = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/
-let apiBase = null // { url, at }
-
-async function lapApiBase(fresh = false) {
-  if (!fresh && apiBase && Date.now() - apiBase.at < 5 * 60 * 1000) return apiBase.url
-  const snap = await getDoc(doc(db, ...LAP_API_DOC))
-  const url = String(snap.data()?.url || '')
-  if (!API_URL_RE.test(url)) throw new Error('ยังไม่มีลิงก์ API ของฐานข้อมูล SQL (เครื่องอาจกำลังรีสตาร์ต)')
-  apiBase = { url, at: Date.now() }
-  return url
-}
-
-// Like fetchProtectedJson, but for the SQL API. If the call fails, the tunnel may have moved
-// (the PC restarted), so read the address again and retry once.
-async function fetchLapApi(src, extra) {
-  try {
-    return await fetchProtectedJson(`${await lapApiBase()}/notif/${src.api}`, extra)
-  } catch (e) {
-    const fresh = await lapApiBase(true)
-    try {
-      return await fetchProtectedJson(`${fresh}/notif/${src.api}`, extra)
-    } catch (e2) {
-      throw new Error(`ฐานข้อมูล SQL ไม่ตอบ (${e2.message}) อาจกำลังรีสตาร์ต ลองใหม่ในอีก 1-2 นาที`)
-    }
-  }
-}
-
-const fetchFeed = (src, extra) => (src.api ? fetchLapApi(src, extra) : fetchProtectedJson(src.url, extra))
+const fetchFeed = (src, extra) => (src.api ? fetchLapApi(`/notif/${src.api}`, extra) : fetchProtectedJson(src.url, extra))
 
 export async function loadNotifs(src) {
   if (src.secure) {

@@ -2,7 +2,7 @@
 /* Data source for the fleet-alert dashboard                             */
 /* ------------------------------------------------------------------ */
 
-import { fetchProtectedJson } from './protectedFetch'
+import { fetchSqlOrSheet } from './lapApi'
 import { stopType } from './stopType'
 
 // Google Sheet data link. Set to '' to show sample data instead.
@@ -273,13 +273,13 @@ export function toRecords(table) {
 
 export async function loadAlerts() {
   if (!API_URL) return { ...toRecords(sampleTable()), sample: true }
-  let json
+  let got
   try {
-    json = await fetchProtectedJson(API_URL)
+    got = await fetchSqlOrSheet('leo', API_URL)
   } catch (e) {
     throw new Error(`Could not load the sheet (${e.message}).`)
   }
-  return { ...toRecords(toTable(JSON.stringify(json))), sample: false }
+  return { ...toRecords(toTable(JSON.stringify(got.json))), sample: false, via: got.via, viaNote: got.note }
 }
 
 /* ---------- sample data, shaped like the real sheet (used when API_URL is '') ---------- */

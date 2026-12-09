@@ -1,3 +1,4 @@
+import SourceBadge from './SourceBadge'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft, ClipboardList, CheckCircle2, Clock3, RefreshCw, Search, AlertTriangle, ShieldAlert, Siren,
@@ -436,9 +437,10 @@ export default function BehaviorDashboard() {
           <div className="dash-title">
             <h1>บันทึกพฤติกรรม <b>พขร.</b></h1>
             <p className="sub">
-              {state.sample ? 'ข้อมูลตัวอย่าง (ยังไม่ได้ใส่ลิงก์ API)' : 'ข้อมูลจาก Google Sheet'}
+              {state.sample ? 'ข้อมูลตัวอย่าง (ยังไม่ได้ใส่ลิงก์ API)' : `ข้อมูลจาก ${state.via || 'Google Sheet'}`}
               {state.at && ` · อัปเดต ${hm(state.at)} น.`}
             </p>
+            <SourceBadge state={state} />
           </div>
           <button type="button" className="icon-btn" onClick={load} disabled={busy} aria-label="โหลดข้อมูลใหม่" title="โหลดข้อมูลใหม่">
             <RefreshCw size={16} className={busy ? 'spin' : ''} />
@@ -471,7 +473,7 @@ export default function BehaviorDashboard() {
         )}
 
         {state.status === 'loading' && (
-          <section className="panel state-card"><RefreshCw size={22} className="spin" /> กำลังโหลดข้อมูลจาก Google Sheet…</section>
+          <section className="panel state-card"><RefreshCw size={22} className="spin" /> กำลังโหลดข้อมูล (SQL / Google Sheet)…</section>
         )}
 
         {state.status === 'error' && (

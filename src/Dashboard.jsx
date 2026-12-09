@@ -1,3 +1,4 @@
+import SourceBadge from './SourceBadge'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft, Bell, ShieldAlert, XCircle, Timer, RefreshCw, Search,
@@ -526,8 +527,8 @@ export default function Dashboard() {
   const load = useCallback(async () => {
     setBusy(true)
     try {
-      const { records, missing, sample } = await loadAlerts()
-      setState({ status: 'ready', records, missing, sample, error: null, at: new Date() })
+      const { records, missing, sample, via, viaNote } = await loadAlerts()
+      setState({ status: 'ready', records, missing, sample, via, viaNote, error: null, at: new Date() })
     } catch (err) {
       setState((s) => ({ ...s, status: s.records.length ? 'ready' : 'error', error: err.message || String(err) }))
     } finally {
@@ -590,9 +591,10 @@ export default function Dashboard() {
           <div className="dash-title">
             <h1>แจ้งเตือน<b>รถขนส่ง</b></h1>
             <p className="sub">
-              {state.sample ? 'ข้อมูลตัวอย่าง' : 'ข้อมูลจาก Google Sheet'}
+              {state.sample ? 'ข้อมูลตัวอย่าง' : `ข้อมูลจาก ${state.via || 'Google Sheet'}`}
               {state.at && ` · อัปเดต ${hm(state.at)} น.`}
             </p>
+            <SourceBadge state={state} />
           </div>
           <button type="button" className="icon-btn" onClick={load} disabled={busy} aria-label="โหลดข้อมูลใหม่" title="โหลดข้อมูลใหม่">
             <RefreshCw size={16} className={busy ? 'spin' : ''} />
@@ -613,7 +615,7 @@ export default function Dashboard() {
         )}
 
         {state.status === 'loading' && (
-          <section className="panel state-card"><RefreshCw size={22} className="spin" /> กำลังโหลดข้อมูลจาก Google Sheet…</section>
+          <section className="panel state-card"><RefreshCw size={22} className="spin" /> กำลังโหลดข้อมูล (SQL / Google Sheet)…</section>
         )}
 
         {state.status === 'error' && (

@@ -2,7 +2,7 @@
 /* Data source for the help-button (ปุ่มช่วยเหลือ) dashboard             */
 /* ------------------------------------------------------------------ */
 import { norm, parseDate, provinceOf, areaOf } from './fleetData'
-import { fetchProtectedJson } from './protectedFetch'
+import { fetchSqlOrSheet } from './lapApi'
 
 // Apps Script web app returning { "<sheet name>": [ { column: value, ... }, ... ], ... }
 // One sheet per service provider. Code: apps-script/help.gs.
@@ -109,14 +109,14 @@ function toRecords(rows, provider) {
 }
 
 export async function loadHelp() {
-  let json
+  let json, via, note
   try {
-    json = await fetchProtectedJson(HELP_API_URL)
+    ;({ json, via, note } = await fetchSqlOrSheet('help', HELP_API_URL))
   } catch (e) {
     throw new Error(`Could not load the sheet (${e.message}).`)
   }
   const sheets = new Map(Object.entries(json).map(([name, rows]) => [norm(name), Array.isArray(rows) ? rows : []]))
   const missing = PROVIDERS.filter((p) => !sheets.has(p.sheet)).map((p) => p.id)
   const records = PROVIDERS.flatMap((p) => toRecords(sheets.get(p.sheet) ?? [], p.id))
-  return { records, missing }
+  return { records, missing, via, viaNote: note }
 }

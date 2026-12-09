@@ -1,3 +1,4 @@
+import SourceBadge from './SourceBadge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft, LifeBuoy, Headset, Truck, CircleSlash, RefreshCw, Search, AlertTriangle, FlaskConical,
@@ -278,8 +279,8 @@ export default function HelpDashboard() {
   const load = useCallback(async () => {
     setBusy(true)
     try {
-      const { records, missing } = await loadHelp()
-      setState({ status: 'ready', records, missing, error: null, at: new Date() })
+      const { records, missing, via, viaNote } = await loadHelp()
+      setState({ status: 'ready', records, missing, via, viaNote, error: null, at: new Date() })
     } catch (err) {
       setState((s) => ({ ...s, status: s.records.length ? 'ready' : 'error', error: err.message || String(err) }))
     } finally {
@@ -337,9 +338,10 @@ export default function HelpDashboard() {
           <div className="dash-title">
             <h1>ปุ่ม<b>ช่วยเหลือ</b></h1>
             <p className="sub">
-              Songdee · DTC · PMS จาก Google Sheet
+              Songdee · DTC · PMS จาก {state.via || 'Google Sheet'}
               {state.at && ` · อัปเดต ${hm(state.at)} น.`}
             </p>
+            <SourceBadge state={state} />
           </div>
           <button type="button" className="icon-btn" onClick={load} disabled={busy} aria-label="โหลดข้อมูลใหม่" title="โหลดข้อมูลใหม่">
             <RefreshCw size={16} className={busy ? 'spin' : ''} />
@@ -381,7 +383,7 @@ export default function HelpDashboard() {
         )}
 
         {state.status === 'loading' && (
-          <section className="panel state-card"><RefreshCw size={22} className="spin" /> กำลังโหลดข้อมูลจาก Google Sheet…</section>
+          <section className="panel state-card"><RefreshCw size={22} className="spin" /> กำลังโหลดข้อมูล (SQL / Google Sheet)…</section>
         )}
 
         {state.status === 'error' && (

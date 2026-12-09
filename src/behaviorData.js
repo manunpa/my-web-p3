@@ -2,7 +2,7 @@
 /* Data source for the driver behavior dashboard (บันทึกพฤติกรรม พขร.)   */
 /* ------------------------------------------------------------------ */
 import { norm, parseDate, provinceOf } from './fleetData'
-import { fetchProtectedJson } from './protectedFetch'
+import { fetchSqlOrSheet } from './lapApi'
 
 // Web app URL from apps-script/driver-behavior.gs (ends with /exec). Leave '' to show sample data.
 // The script only answers signed-in users: the Firebase ID token is sent in a POST body.
@@ -177,14 +177,13 @@ export function toRecords(rows) {
 
 export async function loadBehavior() {
   if (!BEHAVIOR_API_URL) return { ...toRecords(sampleRows()), sample: true }
-  let json
+  let got
   try {
-    json = await fetchProtectedJson(BEHAVIOR_API_URL)
+    got = await fetchSqlOrSheet('behavior', BEHAVIOR_API_URL)
   } catch (e) {
     throw new Error(`Could not load the sheet (${e.message}).`)
   }
-  if (json?.error) throw new Error(json.error)
-  return { ...toRecords(decode(json)), sample: false }
+  return { ...toRecords(decode(got.json)), sample: false, via: got.via, viaNote: got.note }
 }
 
 // Compact format from the Apps Script: { headers, values: [uniques per column], rows: [[index...]] }.
