@@ -2,7 +2,7 @@
 /* Data + keys for the Maps page                                        */
 /* ------------------------------------------------------------------ */
 
-import { fetchProtectedJson } from './protectedFetch'
+import { fetchSqlOrSheet } from './lapApi'
 import { DMF_CREDIT, PLATFORM_GROUP, areaColor } from './offshoreData'
 import { ADMIN_CREDIT } from './geoAdmin'
 
@@ -72,9 +72,9 @@ export async function loadGeofences() {
 }
 
 async function fetchGeofences() {
-  let json
+  let json, via, note
   try {
-    json = await fetchProtectedJson(GEOFENCE_API_URL)
+    ;({ json, via, note } = await fetchSqlOrSheet('geofence', GEOFENCE_API_URL))
   } catch (e) {
     throw new Error(`โหลดข้อมูลพิกัดไม่สำเร็จ (${e.message})`)
   }
@@ -104,7 +104,7 @@ async function fetchGeofences() {
       color: SUPPLIER_COLORS[i] ?? OTHER_SUPPLIER_COLOR,
     }))
 
-  return { points: valid, invalid, suppliers }
+  return { points: valid, invalid, suppliers, via, viaNote: note }
 }
 
 /* ---------- fuel stations ---------- */
@@ -138,9 +138,9 @@ let stationsMemory = null
 export const cachedStations = () => stationsMemory
 
 export async function loadStations() {
-  let json
+  let json, via, note
   try {
-    json = await fetchProtectedJson(STATIONS_API_URL)
+    ;({ json, via, note } = await fetchSqlOrSheet('stations', STATIONS_API_URL))
   } catch (e) {
     throw new Error(`โหลดข้อมูลปั๊มน้ำมันไม่สำเร็จ (${e.message})`)
   }
@@ -174,7 +174,7 @@ export async function loadStations() {
   const brands = [...counts].sort((a, b) => b[1] - a[1]).map(([name, mapped]) => ({
     name, mapped, color: BRAND_COLORS[name] ?? SPARE_BRAND_COLORS[spare++ % SPARE_BRAND_COLORS.length],
   }))
-  stationsMemory = { points, brands, at: Date.now() }
+  stationsMemory = { points, brands, via, viaNote: note, at: Date.now() }
   return stationsMemory
 }
 

@@ -1,3 +1,4 @@
+import SourceBadge from './SourceBadge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft, Search, RefreshCw, MapPin, Layers, Crosshair, X, Copy, Check, ExternalLink, AlertTriangle,
@@ -707,6 +708,10 @@ export default function MapsPage() {
               : 'ข้อมูลพิกัดจาก Google Sheet'}
             {data.at && ` · อัปเดต ${new Date(data.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.`}
           </p>
+          <div className="src-badges">
+            <SourceBadge state={{ ...data, status: busy ? 'loading' : data.status }} label={showSt ? 'สถานีลูกค้า' : ''} />
+            {showSt && st.status !== 'idle' && <SourceBadge state={st} label="ปั๊มน้ำมัน" />}
+          </div>
         </div>
         <div className="map-modes">
           <div className="seg-ctl" role="radiogroup" aria-label="ผู้ให้บริการแผนที่">

@@ -1,11 +1,13 @@
 // Which store a Dashboard is reading from right now (see fetchSqlOrSheet in lapApi.js).
 // SQL = this PC's MySQL copy (fast); Google Sheet = the original (used when SQL is down, stale or slower).
-export default function SourceBadge({ state }) {
+// `label` (optional) names the data set when a page shows more than one badge.
+export default function SourceBadge({ state, label = '' }) {
   if (state.sample) return null
   const loading = state.status === 'loading' || !state.via
   const sql = state.via === 'SQL'
   const cls = loading ? 'wait' : sql ? 'ok' : 'skip'
-  const text = loading && !state.via ? 'กำลังเชื่อมต่อ SQL / Google Sheet…' : `กำลังอ่านจาก ${state.via}`
+  const text = (label ? `${label}: ` : '')
+    + (loading && !state.via ? 'กำลังเชื่อมต่อ SQL / Google Sheet…' : `กำลังอ่านจาก ${state.via}`)
   const title = loading
     ? 'ถามทั้ง SQL และ Google Sheet พร้อมกัน แล้วใช้ฝั่งที่ตอบก่อน'
     : sql

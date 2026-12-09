@@ -997,4 +997,4 @@ input[type=date],input[type=datetime-local],input[type=time],input[type=month]{m
 @media (prefers-reduced-motion:reduce){.sync-badge.wait i{animation:none}}
 /* Dashboard header: which store the data is being read from (SourceBadge.jsx) */
 .src-badge{margin-top:6px;font-size:11.5px}
-.src-badge em{font-style:normal;color:var(--muted)}
+.src-badge em{font-style:normal;color:var(--muted)}.src-badges{display:flex;flex-wrap:wrap;gap:6px}
