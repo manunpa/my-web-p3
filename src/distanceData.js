@@ -1,4 +1,4 @@
-import { fetchProtectedJson } from './protectedFetch'
+import { fetchSqlOrSheet } from './lapApi'
 import { knownDepot } from './planConvert'
 
 // Distance database (Google Sheet, every tab) -> apps-script/distance-db.gs. Answers signed-in users only.
@@ -9,11 +9,12 @@ let cached = null // one load per visit; the page's reload button asks again
 
 export function loadDistances(force = false) {
   if (!cached || force) {
-    cached = fetchProtectedJson(DISTANCE_URL, { source: 'distance-read' }).then((json) => {
+    // Read-only: this PC's SQL copy or the Sheet, whichever answers first (lapApi.js).
+    cached = fetchSqlOrSheet('distance', DISTANCE_URL, { source: 'distance-read' }).then(({ json, via, note }) => {
       if (!json || json.status === 'error' || !Array.isArray(json.rows)) {
         throw new Error((json && (json.message || json.error)) || 'อ่านฐานข้อมูลระยะทางไม่ได้')
       }
-      return { ...buildIndex(json.rows), sheets: json.sheets || [], skipped: json.skipped || [] }
+      return { ...buildIndex(json.rows), sheets: json.sheets || [], skipped: json.skipped || [], via, viaNote: note }
     })
     cached.catch(() => { cached = null }) // let the next try ask again
   }

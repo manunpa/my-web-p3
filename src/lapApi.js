@@ -46,7 +46,8 @@ const isError = (j) => !j || (typeof j === 'object' && !Array.isArray(j) && (j.e
 // the slower request is cancelled. The answer's source is also kept in `lastSource` (by name) for
 // pages that load through another module, e.g. the Report Center.
 // Returns { json, via: 'SQL' | 'Google Sheet', note: why the Sheet was used (empty when SQL answered) }.
-export async function fetchSqlOrSheet(name, sheetUrl) {
+// `extra` goes in the Apps Script request body (e.g. { source: 'distance-read' }).
+export async function fetchSqlOrSheet(name, sheetUrl, extra = {}) {
   const sql = new AbortController()
   const sheet = new AbortController()
   const errs = {}
@@ -61,7 +62,7 @@ export async function fetchSqlOrSheet(name, sheetUrl) {
   try {
     const win = await Promise.any([
       run('SQL', fetchLapApi(`/sheet/${name}`, {}, { signal: sql.signal })),
-      run('Google Sheet', fetchProtectedJson(sheetUrl, {}, { signal: sheet.signal })),
+      run('Google Sheet', fetchProtectedJson(sheetUrl, extra, { signal: sheet.signal })),
     ])
     ;(win.via === 'SQL' ? sheet : sql).abort()
     lastSource.set(name, { via: win.via, viaNote: win.note })

@@ -1,3 +1,4 @@
+import SourceBadge from './SourceBadge'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft, Upload, FileSpreadsheet, Download, X, AlertTriangle, Loader2, Plus, Trash2, RotateCcw, Route, RefreshCw,
@@ -282,6 +283,10 @@ export default function DocumentsPage() {
               ใส่แผนงานรูปแบบไหนก็ได้ ระบบจะจัดให้เป็นรูปแบบตามไฟล์ตัวอย่าง · ไฟล์ที่อัปโหลดไม่ถูกส่งออกจากเครื่อง
               {PLAN_ARCHIVE_URL && ' · แผนงานที่ส่งออกเป็น Excel จะเก็บสำเนาไว้ใน Google Sheet ด้วย'}
             </p>
+            {(dist.status === 'loading' || dist.index) && (
+              <SourceBadge label="ฐานข้อมูลระยะทาง"
+                state={{ status: dist.status, via: dist.index?.via, viaNote: dist.index?.viaNote }} />
+            )}
           </div>
         </header>
 
