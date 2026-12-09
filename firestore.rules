@@ -122,6 +122,25 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Address of the MySQL API on the 24-hour PC (Lap tabs of the Notifications page): apiEndpoints/lap = { url, updatedAt }.
+    // The PC's tunnel address changes on every restart, so the PC (tg_api/run_api.py) writes it here and the website reads it.
+    // Only the PC's own account may write it, and only a trycloudflare.com https address,
+    // so nobody else can point the website (and the team's login tokens) at another server.
+    match /apiEndpoints/{id} {
+      allow read: if activeSession();
+
+      allow create, update: if request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'patthawaromanun155@gmail.com'
+        && id == 'lap'
+        && request.resource.data.keys().hasOnly(['url', 'updatedAt'])
+        && request.resource.data.url is string
+        && request.resource.data.url.matches('^https://[a-z0-9-]+[.]trycloudflare[.]com$')
+        && request.resource.data.updatedAt is timestamp;
+
+      allow delete: if false;
+    }
+
     // Everything else is closed.
     match /{document=**} {
       allow read, write: if false;

@@ -3,7 +3,7 @@
 /* plus how the team has handled each one (Firestore notifActions).    */
 /* ------------------------------------------------------------------ */
 import {
-  collection, doc, onSnapshot, query, serverTimestamp, setDoc, Timestamp, where, writeBatch,
+  collection, doc, getDoc, onSnapshot, query, serverTimestamp, setDoc, Timestamp, where, writeBatch,
 } from 'firebase/firestore'
 import { db } from './firebase'
 import { decode } from './adasData'
@@ -48,10 +48,13 @@ export const SOURCES = {
   pms: {
     label: 'PMS',
     group: 'pms',
-    sub: 'Lap',
-    url: 'https://script.google.com/macros/s/AKfycbyrSPxsAz9pY1Rswe1tIsvyg3sAq3Yh3wbWg2RmZCe6xMeTh4YiakBFWSBDWpgOYAuvIg/exec',
-    secure: true, // reads/writes need a Firebase login (apps-script/pms-alerts.gs + pms-notif-post.gs)
-    prefix: '', // PMS was first; its ids stay as they are so saved statuses keep working
+    sub: 'SQL',
+    api: 'pms', // MySQL API on the 24-hour PC (see LAP_API_DOC); was the Apps Script in apps-script/pms-alerts.gs
+    url: 'mysql-api:pms', // queue key only; the real address comes from Firestore
+    secure: true,
+    // PMS is a basic Telegram group: its message ids differ per account, so the MySQL feed gets its own ids
+    // and does not pick up statuses saved against the old sheet's ids.
+    prefix: 'lap_pms_',
     fields: {
       id: ['message_id'], alarm: ['เวลาปลุก'], sent: ['เวลาส่ง'], received: ['received_at'],
       device: ['ชื่ออุปกรณ์'], deviceNo: ['หมายเลขอุปกรณ์'], typeTh: ['ประเภทสัญญาณเตือน'], typeEn: ['Type'],
@@ -95,10 +98,11 @@ export const SOURCES = {
   ngv: {
     label: 'NGV',
     group: 'ngv',
-    sub: 'Lap',
-    url: 'https://script.google.com/macros/s/AKfycbxM29qIRUvgpWTpKeYNxRHWr3BSseuWgYYUunQZ5dyEXn7JrdDLTs0EQgrAwNmtPxshdw/exec',
-    secure: true, // reads/writes need a Firebase login (apps-script/ngv-alerts.gs + telegram-notif-post.gs)
-    prefix: 'ngv_',
+    sub: 'SQL',
+    api: 'ngv', // MySQL API (was apps-script/ngv-alerts.gs)
+    url: 'mysql-api:ngv',
+    secure: true,
+    prefix: 'ngv_', // a supergroup: message ids are the same for every account, so saved statuses still match
     fields: {
       id: ['message_id'], time: ['เวลา'], received: ['received_at'],
       device: ['ชื่อรถ'], status: ['สถานะ'], type: ['ประเภท'], group: ['ชื่อกลุ่มรถ'], driver: ['พขร'],
@@ -145,10 +149,11 @@ export const SOURCES = {
   ob: {
     label: 'OB',
     group: 'ob',
-    sub: 'Lap',
-    url: 'https://script.google.com/macros/s/AKfycbwvRpEnb_BhS8klzmtyegScU5knjkFTldWrwHjV0JXJIJIh9gQMRTicy7wVtJ43GN5pzA/exec',
-    secure: true, // reads/writes need a Firebase login (apps-script/ob-alerts.gs + telegram-notif-post.gs)
-    prefix: 'ob_',
+    sub: 'SQL',
+    api: 'ob', // MySQL API (was apps-script/ob-alerts.gs)
+    url: 'mysql-api:ob',
+    secure: true,
+    prefix: 'lap_ob_', // a basic group like PMS: new ids, so old sheet statuses are not matched to the wrong alert
     fields: {
       id: ['message_id'], time: ['เวลา'], received: ['received_at'],
       device: ['ชื่อรถ'], status: ['สถานะ'], type: ['ประเภท'], group: ['ชื่อกลุ่ม', 'ชื่อกลุ่มรถ'], speed: ['ความเร็ว'],
@@ -195,9 +200,10 @@ export const SOURCES = {
   ttt: {
     label: 'TTT',
     group: 'ttt',
-    sub: 'Lap',
-    url: 'https://script.google.com/macros/s/AKfycbxTiiT_N_xfUx0DkoVcYSk7ee8XHW25CimN48z-TRARi0zoHG7wz-Qn35hs-OmKbUplwQ/exec',
-    secure: true, // reads/writes need a Firebase login (apps-script/ttt-alerts.gs + telegram-notif-post.gs)
+    sub: 'SQL',
+    api: 'ttt', // MySQL API (was apps-script/ttt-alerts.gs)
+    url: 'mysql-api:ttt',
+    secure: true,
     prefix: 'ttt_',
     fields: {
       id: ['message_id'], time: ['เวลา'], received: ['received_at'],
@@ -251,9 +257,10 @@ export const SOURCES = {
   bsrc: {
     label: 'BSRC COC',
     group: 'bsrc',
-    sub: 'Lap',
-    url: 'https://script.google.com/macros/s/AKfycbxLFR1aBglVpt49S33Vsk_H_iF68ePKfjq3UDUdhWEOAaIsEJpG_TMC90Mvs_3uTzm3/exec',
-    secure: true, // reads/writes need a Firebase login (apps-script/bsrc-alerts.gs + telegram-notif-post.gs)
+    sub: 'SQL',
+    api: 'bsrc', // MySQL API (was apps-script/bsrc-alerts.gs)
+    url: 'mysql-api:bsrc',
+    secure: true,
     prefix: 'bsrc_',
     fields: {
       id: ['message_id'], time: ['เวลา'], received: ['received_at'],
@@ -336,11 +343,46 @@ export function toNotifs(rows, src) {
   return out.sort((a, b) => b.at - a.at).filter((n) => !seen.has(n.id) && seen.add(n.id))
 }
 
+/* ---------- the MySQL API on the 24-hour PC (SQL tabs) ---------- */
+
+// The PC reaches the internet through a free Cloudflare tunnel whose address changes each time it
+// restarts (08:00 and 20:00). On every start it writes the new address to this Firestore document
+// (tg_api/run_api.py), and the website reads it from here.
+export const LAP_API_DOC = ['apiEndpoints', 'lap']
+const API_URL_RE = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/
+let apiBase = null // { url, at }
+
+async function lapApiBase(fresh = false) {
+  if (!fresh && apiBase && Date.now() - apiBase.at < 5 * 60 * 1000) return apiBase.url
+  const snap = await getDoc(doc(db, ...LAP_API_DOC))
+  const url = String(snap.data()?.url || '')
+  if (!API_URL_RE.test(url)) throw new Error('ยังไม่มีลิงก์ API ของฐานข้อมูล SQL (เครื่องอาจกำลังรีสตาร์ต)')
+  apiBase = { url, at: Date.now() }
+  return url
+}
+
+// Like fetchProtectedJson, but for the SQL API. If the call fails, the tunnel may have moved
+// (the PC restarted), so read the address again and retry once.
+async function fetchLapApi(src, extra) {
+  try {
+    return await fetchProtectedJson(`${await lapApiBase()}/notif/${src.api}`, extra)
+  } catch (e) {
+    const fresh = await lapApiBase(true)
+    try {
+      return await fetchProtectedJson(`${fresh}/notif/${src.api}`, extra)
+    } catch (e2) {
+      throw new Error(`ฐานข้อมูล SQL ไม่ตอบ (${e2.message}) อาจกำลังรีสตาร์ต ลองใหม่ในอีก 1-2 นาที`)
+    }
+  }
+}
+
+const fetchFeed = (src, extra) => (src.api ? fetchLapApi(src, extra) : fetchProtectedJson(src.url, extra))
+
 export async function loadNotifs(src) {
   if (src.secure) {
     let json
     try {
-      json = await fetchProtectedJson(src.url, { source: 'notif-read', limit: NOTIF_LIMIT })
+      json = await fetchFeed(src, { source: 'notif-read', limit: NOTIF_LIMIT })
     } catch (e) {
       throw new Error(`Could not load notifications (${e.message}).`)
     }
@@ -404,7 +446,7 @@ export const SHEET_STATUS_COL = 'สถานะการจัดการ'
 // text/plain avoids a CORS preflight, which Apps Script does not answer.
 async function postToSheet(src, items) {
   if (src.secure) {
-    const json = await fetchProtectedJson(src.url, { source: 'notif-page', items })
+    const json = await fetchFeed(src, { source: 'notif-page', items })
     if (json?.error) throw new Error(json.error)
     return json
   }
