@@ -37,11 +37,14 @@ export async function fetchLapApi(path, extra, opts = {}) {
   }
 }
 
+export const lastSource = new Map() // name -> { via, viaNote } of the last answer
+
 const isError = (j) => !j || (typeof j === 'object' && !Array.isArray(j) && (j.error || j.status === 'error'))
 
 // Read-only Dashboard data: the PC keeps a copy of each Google Sheet in MySQL (tg_api/sheet_mirror.py,
 // every 5 minutes). Ask both at once and use whichever answers first with good data (normally SQL);
-// the slower request is cancelled.
+// the slower request is cancelled. The answer's source is also kept in `lastSource` (by name) for
+// pages that load through another module, e.g. the Report Center.
 // Returns { json, via: 'SQL' | 'Google Sheet', note: why the Sheet was used (empty when SQL answered) }.
 export async function fetchSqlOrSheet(name, sheetUrl) {
   const sql = new AbortController()
@@ -61,6 +64,7 @@ export async function fetchSqlOrSheet(name, sheetUrl) {
       run('Google Sheet', fetchProtectedJson(sheetUrl, {}, { signal: sheet.signal })),
     ])
     ;(win.via === 'SQL' ? sheet : sql).abort()
+    lastSource.set(name, { via: win.via, viaNote: win.note })
     return win
   } catch (e) {
     throw new Error((e.errors || [e]).map((x) => x.message).join(' / '))

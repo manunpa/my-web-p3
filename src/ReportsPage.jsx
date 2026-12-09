@@ -8,6 +8,8 @@ import { LEO_REPORTS, LEO_SOURCE } from './reports/leoReports'
 import { BEHAVIOR_REPORTS, BEHAVIOR_SOURCE } from './reports/behaviorReports'
 import { ADAS_REPORTS, ADAS_SOURCE } from './reports/adasReports'
 import { HELP_REPORTS, HELP_SOURCE } from './reports/helpReports'
+import { lastSource } from './lapApi'
+import SourceBadge from './SourceBadge'
 
 // Report catalog, grouped by the dashboard the reports come from. Add a source here to add a group.
 const SOURCES = [
@@ -50,7 +52,7 @@ function useSource(source) {
     if (!cache.has(source.id) || force) cache.set(source.id, source.load())
     setState((s) => ({ ...s, status: 'loading', error: null }))
     cache.get(source.id)
-      .then((records) => setState({ status: 'ready', records, error: null, at: new Date() }))
+      .then((records) => setState({ status: 'ready', records, error: null, at: new Date(), ...lastSource.get(source.id) }))
       .catch((e) => { cache.delete(source.id); setState((s) => ({ ...s, status: 'error', error: e.message || String(e) })) })
   }
   useEffect(() => { load(false) }, [source?.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -167,6 +169,7 @@ export default function ReportsPage() {
           <div className="dash-title">
             <h1>Report <b>Center</b></h1>
             <p className="sub">ตารางจากกล่องวิเคราะห์ในแดชบอร์ด · เลือกรายงานและช่วงวันที่ แล้วดูหรือส่งออก</p>
+            {source && data.status !== 'idle' && <SourceBadge state={data} label={source.label} />}
           </div>
           {source && (
             <button type="button" className="icon-btn" onClick={reload} disabled={data.status === 'loading'} aria-label="โหลดข้อมูลใหม่" title="โหลดข้อมูลใหม่">
